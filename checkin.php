@@ -39,11 +39,12 @@ if ($exists) {
 
     // Check if trail is now complete
     $res = $conn->prepare("
-        SELECT fs.trail_id, COUNT(fs.id) AS total,
-        (SELECT COUNT(*) FROM checkins c2
-         JOIN food_spots fs2 ON c2.spot_id = fs2.id
-         WHERE c2.user_id = ? AND fs2.trail_id = fs.trail_id) AS done
-        FROM food_spots fs WHERE fs.id = ?
+        SELECT
+          (SELECT COUNT(*) FROM food_spots WHERE trail_id = s.trail_id) AS total,
+          (SELECT COUNT(*) FROM checkins c
+             JOIN food_spots f ON c.spot_id = f.id
+            WHERE c.user_id = ? AND f.trail_id = s.trail_id) AS done
+        FROM food_spots s WHERE s.id = ?
     ");
     $res->bind_param("ii", $user_id, $spot_id);
     $res->execute();

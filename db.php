@@ -1,12 +1,15 @@
 <?php
 // ─── Database Configuration ───────────────────────────────────
-define('DB_HOST', 'localhost');
-define('DB_USER', 'root');       // Your MySQL username (XAMPP default: root)
-define('DB_PASS', '');           // Your MySQL password (XAMPP default: empty)
+// MAMP (Mac) defaults:  user root, password root, port 8889
+// XAMPP defaults:       user root, password '' (empty), port 3306
+define('DB_HOST', '127.0.0.1');
+define('DB_USER', 'root');
+define('DB_PASS', 'root');
 define('DB_NAME', 'bitebybite');
+define('DB_PORT', 8889);
 
 // ─── Create Connection ────────────────────────────────────────
-$conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
+$conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
 
 // ─── Check Connection ─────────────────────────────────────────
 if ($conn->connect_error) {

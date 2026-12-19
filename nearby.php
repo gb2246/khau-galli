@@ -109,9 +109,14 @@ footer p{margin:0;color:white;}
 
 <script>
 // All spots with coordinates from PHP
-const allSpots = <?= json_encode($spots) ?>;
+const allSpots = <?= json_encode($spots, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 const typeLabel = { veg:'🟢 Veg', nonveg:'🔴 Non-Veg', both:'🟡 Veg & Non-Veg' };
 const typeClass = { veg:'badge-veg', nonveg:'badge-nonveg', both:'badge-both' };
+
+// Escape text before putting it into HTML (prevents cross-site scripting)
+function esc(v){
+    return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 
 let userLat = null, userLng = null;
 let radiusKm = 5;
@@ -184,16 +189,16 @@ function renderNearby(){
     statusEl.style.display = 'none';
     listEl.innerHTML = withDist.map(s => `
         <div class="spot-card">
-            ${s.image_url ? `<img class="spot-img" src="${s.image_url}" onerror="this.outerHTML='<div class=spot-img-ph>🍴</div>'">` : '<div class="spot-img-ph">🍴</div>'}
+            ${s.image_url ? `<img class="spot-img" src="${esc(s.image_url)}" onerror="this.outerHTML='<div class=spot-img-ph>🍴</div>'">` : '<div class="spot-img-ph">🍴</div>'}
             <div class="spot-body">
-                <h3>${s.name}</h3>
-                <div class="spot-meta">📍 ${s.area} · on ${s.trail_name}</div>
+                <h3>${esc(s.name)}</h3>
+                <div class="spot-meta">📍 ${esc(s.area)} · on ${esc(s.trail_name)}</div>
                 <div class="tags">
-                    <span class="badge ${typeClass[s.type]||'badge-both'}">${typeLabel[s.type]||s.type}</span>
-                    <span class="badge badge-cost">💰 ${s.price_range||'–'}</span>
+                    <span class="badge ${typeClass[s.type]||'badge-both'}">${typeLabel[s.type]||esc(s.type)}</span>
+                    <span class="badge badge-cost">💰 ${esc(s.price_range||'–')}</span>
                     <span class="distance-badge">📍 ${s.distKm < 1 ? Math.round(s.distKm*1000)+'m' : s.distKm.toFixed(1)+'km'} away</span>
                 </div>
-                <a href="spot-details.php?id=${s.id}" class="btn-sm">View Spot →</a>
+                <a href="spot-details.php?id=${encodeURIComponent(s.id)}" class="btn-sm">View Spot →</a>
             </div>
         </div>
     `).join('');
