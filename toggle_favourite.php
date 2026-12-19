@@ -1,7 +1,7 @@
 <?php
 // toggle_favourite.php
 // Called via fetch() from the browser to save/remove a favourite
-session_start();
+require_once __DIR__ . '/partials/session.php';
 require 'db.php';
 
 header('Content-Type: application/json');

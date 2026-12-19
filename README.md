@@ -23,9 +23,15 @@ Security basics: bcrypt password hashing, prepared statements everywhere, output
 
 1. Put this folder in `htdocs` and start Apache and MySQL in XAMPP.
 2. Create the database: `mysql -u root < database.sql`
-3. Check the settings in `db.php` match your MySQL (host, user, password, port).
+3. The defaults in `db.php` match XAMPP. If yours differ, copy `config.local.example.php` to `config.local.php` and edit it.
 4. Open `http://localhost/khau-galli/`, sign up, then make yourself admin:
    `UPDATE users SET role='admin' WHERE email='you@example.com';`
+
+## Deployment
+
+Hosted on InfinityFree (free PHP 8 + MySQL). Every push to `main` is uploaded by GitHub Actions (`.github/workflows/deploy.yml`).
+Database credentials live in `config.local.php` on the server only, never in Git. Import `deploy/hosting.sql` for a fresh database,
+and run new files in `migrations/` on existing ones.
 
 ## Credits
 

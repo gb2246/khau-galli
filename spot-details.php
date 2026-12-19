@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/partials/session.php';
 require 'db.php';
 require 'partials/helpers.php';
 date_default_timezone_set('Asia/Kolkata');

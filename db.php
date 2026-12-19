@@ -1,20 +1,20 @@
 <?php
-// ─── Database Configuration ───────────────────────────────────
-// MAMP (Mac) defaults:  user root, password root, port 8889
-// XAMPP defaults:       user root, password '' (empty), port 3306
-define('DB_HOST', '127.0.0.1');
-define('DB_USER', 'root');
-define('DB_PASS', '');
-define('DB_NAME', 'bitebybite');
-define('DB_PORT', 3306);
-
-// ─── Create Connection ────────────────────────────────────────
-$conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
-
-// ─── Check Connection ─────────────────────────────────────────
-if ($conn->connect_error) {
-    die("Database connection failed: " . $conn->connect_error);
+// Database connection.
+// On your Mac (XAMPP) the defaults below just work.
+// On the live server, put the real details in config.local.php
+// (copy config.local.example.php). That file is never committed to GitHub.
+$cfg = ['host' => '127.0.0.1', 'user' => 'root', 'pass' => '', 'name' => 'bitebybite', 'port' => 3306];
+if (is_file(__DIR__ . '/config.local.php')) {
+    $cfg = array_merge($cfg, require __DIR__ . '/config.local.php');
 }
 
-$conn->set_charset("utf8mb4");
-?>
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+try {
+    $conn = new mysqli($cfg['host'], $cfg['user'], $cfg['pass'], $cfg['name'], (int)$cfg['port']);
+    $conn->set_charset('utf8mb4');
+} catch (mysqli_sql_exception $e) {
+    error_log('Khau Galli DB connection failed: ' . $e->getMessage());
+    http_response_code(503);
+    exit('Khau Galli can\'t reach its database right now. Please try again in a minute.');
+}
+unset($cfg);

@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/partials/session.php';
 require 'db.php';
 
 if (!isset($_SESSION['user'])) {

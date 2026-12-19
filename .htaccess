@@ -1,0 +1,14 @@
+# Khau Galli
+Options -Indexes
+DirectoryIndex index.php
+
+# Keep private files private
+<FilesMatch "^(config\.local.*|.*\.sql|.*\.md|\.gitignore|\.env.*)$">
+    Require all denied
+</FilesMatch>
+RedirectMatch 404 ^/(.*/)?(\.git|\.github|migrations|deploy|partials)(/|$)
+
+# Send everyone to https (turn this on once your SSL certificate is active)
+# RewriteEngine On
+# RewriteCond %{HTTPS} off
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]

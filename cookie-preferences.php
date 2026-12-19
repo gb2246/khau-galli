@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/partials/session.php';
 require 'partials/helpers.php';
 
 // Khau Galli only uses the two cookies listed below. Dismissing the notice
