@@ -4,9 +4,9 @@
 // XAMPP defaults:       user root, password '' (empty), port 3306
 define('DB_HOST', '127.0.0.1');
 define('DB_USER', 'root');
-define('DB_PASS', 'root');
+define('DB_PASS', '');
 define('DB_NAME', 'bitebybite');
-define('DB_PORT', 8889);
+define('DB_PORT', 3306);
 
 // ─── Create Connection ────────────────────────────────────────
 $conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
