@@ -1,291 +1,184 @@
 <?php
 session_start();
 require 'db.php';
+require 'partials/helpers.php';
+$user    = requireLogin();
+$user_id = (int)$user['id'];
 
-if (!isset($_SESSION['user'])) {
-    header("Location: login.php");
-    exit();
-}
-
-$user    = $_SESSION['user'];
-$user_id = $user['id'];
-
-// Fetch all spots grouped by trail, with check-in status
 $stmt = $conn->prepare("
-    SELECT fs.*, t.name AS trail_name, t.id AS trail_id, t.area AS trail_area,
-           IF(c.id IS NOT NULL, 1, 0) AS visited
+    SELECT fs.id, fs.name, fs.area, t.name AS trail_name, t.id AS trail_id, t.area AS trail_area,
+           c.created_at AS visited_at,
+           (SELECT dish_name FROM dishes d WHERE d.spot_id = fs.id ORDER BY d.id LIMIT 1) AS dish
     FROM food_spots fs
     JOIN trails t ON fs.trail_id = t.id
     LEFT JOIN checkins c ON c.spot_id = fs.id AND c.user_id = ?
-    ORDER BY t.name, fs.name
+    ORDER BY t.id, fs.id
 ");
 $stmt->bind_param("i", $user_id);
 $stmt->execute();
 $allSpots = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
-// Group by trail
 $byTrail = [];
 foreach ($allSpots as $s) {
-    $byTrail[$s['trail_id']]['name']  = $s['trail_name'];
-    $byTrail[$s['trail_id']]['area']  = $s['trail_area'];
+    $byTrail[$s['trail_id']]['name']   = $s['trail_name'];
+    $byTrail[$s['trail_id']]['area']   = $s['trail_area'];
     $byTrail[$s['trail_id']]['spots'][] = $s;
 }
 
-// Stats
 $totalSpots   = count($allSpots);
-$visitedSpots = count(array_filter($allSpots, fn($s) => $s['visited']));
+$visitedSpots = count(array_filter($allSpots, fn($s) => $s['visited_at']));
 $totalTrails  = count($byTrail);
 $completedTrails = 0;
-foreach ($byTrail as $trail) {
-    $done = count(array_filter($trail['spots'], fn($s) => $s['visited']));
-    if ($done === count($trail['spots']) && count($trail['spots']) > 0) $completedTrails++;
+foreach ($byTrail as $t) {
+    $done = count(array_filter($t['spots'], fn($s) => $s['visited_at']));
+    if ($done === count($t['spots'])) $completedTrails++;
 }
+$pct = $totalSpots ? round($visitedSpots / $totalSpots * 100) : 0;
 
-// Badge tier
-$pct = $totalSpots > 0 ? round(($visitedSpots / $totalSpots) * 100) : 0;
-if ($pct === 100)     { $tier = 'Mumbai Food Legend';   $tierIcon = '👑'; $tierColor = '#f5a623'; }
-elseif ($pct >= 75)   { $tier = 'Trail Connoisseur';    $tierIcon = '🏅'; $tierColor = '#c0a060'; }
-elseif ($pct >= 50)   { $tier = 'Seasoned Explorer';    $tierIcon = '⭐'; $tierColor = '#634b49'; }
-elseif ($pct >= 25)   { $tier = 'Hungry Adventurer';    $tierIcon = '🍴'; $tierColor = '#2e7d32'; }
-else                  { $tier = 'Fresh off the Plate';  $tierIcon = '🌱'; $tierColor = '#888'; }
+$ranks = [
+    [100, 'Mumbai Food Legend'],
+    [75,  'Trail Connoisseur'],
+    [50,  'Seasoned Explorer'],
+    [25,  'Hungry Adventurer'],
+    [0,   'Fresh off the Plate'],
+];
+foreach ($ranks as [$min, $name]) { if ($pct >= $min) { $rank = $name; break; } }
+
+$badges = [
+    ['First Bite',         'Check in at your first spot',       $visitedSpots >= 1],
+    ['Hungry Adventurer',  'Visit a quarter of all spots',      $pct >= 25],
+    ['Seasoned Explorer',  'Visit half of all spots',           $pct >= 50],
+    ['Trail Connoisseur',  'Visit three quarters of all spots', $pct >= 75],
+    ['Mumbai Food Legend', 'Visit every spot',                  $pct === 100 && $totalSpots > 0],
+    ['Trail Blazer',       'Finish a whole trail',              $completedTrails >= 1],
+    ['Trail Master',       'Finish three trails',               $completedTrails >= 3],
+];
+$earned = count(array_filter($badges, fn($b) => $b[2]));
+$stampTints = ['tomato', '', 'cobalt', 'pink'];
+
+$pageTitle = 'Food Passport';
+$activeNav = 'passport';
+include 'partials/top.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>Food Passport - Bite by Bite</title>
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
-*{margin:0;padding:0;box-sizing:border-box;}
-body{background:#fff8f0;font-family:Arial,Helvetica,sans-serif;color:#333;}
-<?php include 'header_styles.php'; ?>
+.cover { display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: center; border-radius: var(--r-lg); padding: 36px; margin-top: 32px; }
+.cover h1 { margin: 6px 0 4px; font-size: clamp(2.2rem, 4.6vw, 3.4rem); }
+.cover .owner { font-size: 1.05rem; opacity: .9; }
+.cover .rank { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; background: rgba(255,255,255,.16); padding: 8px 14px; border-radius: 999px; font-weight: 700; }
+.cover .progress { background: rgba(255,255,255,.28); margin-top: 18px; max-width: 460px; }
+.cover .progress > span { background: var(--marigold); }
+.cover .small { opacity: .9; margin-top: 8px; }
+.big-count { font-family: var(--brand); font-size: clamp(4rem, 9vw, 6.5rem); line-height: .9; color: var(--marigold); text-align: right; }
+.big-count small { display: block; font-family: var(--body); font-size: .95rem; font-weight: 700; color: #fff; opacity: .9; margin-top: 10px; }
 
-/* PASSPORT COVER */
-.passport-cover{
-    background:linear-gradient(135deg,#43302e 0%,#634b49 50%,#8b6b68 100%);
-    color:white; padding:40px 20px; text-align:center;
-}
-.passport-emblem{font-size:48px;margin-bottom:12px;}
-.passport-title{font-size:11px;letter-spacing:4px;opacity:0.7;margin-bottom:6px;text-transform:uppercase;}
-.passport-name{font-size:28px;font-weight:bold;margin-bottom:4px;}
-.passport-subtitle{font-size:13px;opacity:0.75;margin-bottom:24px;}
+.stats .stat { background: var(--surface); border: 1.5px solid var(--line); }
 
-/* TIER BADGE */
-.tier-badge{
-    display:inline-flex;align-items:center;gap:10px;
-    background:rgba(255,255,255,0.15);border:2px solid rgba(255,255,255,0.3);
-    border-radius:50px;padding:10px 24px;margin-bottom:24px;
-}
-.tier-icon{font-size:24px;}
-.tier-text{text-align:left;}
-.tier-label{font-size:11px;opacity:0.7;text-transform:uppercase;letter-spacing:2px;}
-.tier-name{font-size:16px;font-weight:bold;}
+.seals { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.seal { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: var(--r); background: var(--surface); border: 1.5px solid var(--line); }
+.seal .ring { width: 46px; height: 46px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--marigold); color: var(--ink); box-shadow: inset 0 0 0 3px rgba(255,255,255,.7), 0 0 0 2px var(--marigold); }
+.seal.locked { opacity: .55; }
+.seal.locked .ring { background: var(--tint-ink); color: var(--muted); box-shadow: inset 0 0 0 3px #fff, 0 0 0 2px var(--line-strong); }
+.seal strong { display: block; font-size: .95rem; line-height: 1.25; }
+.seal span.small { color: var(--muted); line-height: 1.35; display: block; margin-top: 2px; }
 
-/* PROGRESS */
-.progress-wrap{max-width:400px;margin:0 auto;}
-.progress-bar-bg{background:rgba(255,255,255,0.2);border-radius:20px;height:10px;overflow:hidden;margin-bottom:8px;}
-.progress-bar-fill{height:100%;background:#fff1b5;border-radius:20px;transition:width 0.8s ease;}
-.progress-label{font-size:13px;opacity:0.85;}
-
-/* STATS STRIP */
-.stats-strip{background:white;padding:20px;display:flex;justify-content:center;gap:0;border-bottom:2px solid #f0e8e0;}
-.stat-item{text-align:center;padding:0 32px;border-right:1px solid #f0e8e0;}
-.stat-item:last-child{border-right:none;}
-.stat-num{font-size:28px;font-weight:bold;color:#634b49;}
-.stat-lbl{font-size:12px;color:#888;margin-top:3px;}
-
-.container{max-width:960px;margin:30px auto;padding:0 20px;}
-
-/* TRAIL SECTION */
-.trail-section{margin-bottom:32px;}
-.trail-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;padding:14px 18px;background:white;border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,0.07);}
-.trail-header-left h3{font-size:17px;color:#634b49;font-weight:bold;margin-bottom:3px;}
-.trail-header-left p{font-size:12px;color:#888;}
-.trail-progress-mini{text-align:right;}
-.trail-progress-text{font-size:13px;font-weight:bold;color:#634b49;margin-bottom:4px;}
-.trail-bar-bg{width:120px;height:6px;background:#f0e8e0;border-radius:20px;overflow:hidden;}
-.trail-bar-fill{height:100%;background:#634b49;border-radius:20px;}
-.complete-badge{background:#e6f9e6;color:#2e7d32;font-size:11px;font-weight:bold;padding:3px 10px;border-radius:20px;display:inline-block;margin-top:4px;}
-
-/* STAMP GRID */
-.stamp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;}
-
-.stamp{
-    border-radius:12px;overflow:hidden;
-    box-shadow:0 4px 14px rgba(0,0,0,0.08);
-    position:relative;cursor:pointer;
-    transition:transform 0.2s;background:white;
-    text-decoration:none;color:inherit;display:block;
-}
-.stamp:hover{transform:translateY(-3px);}
-
-.stamp-img{width:100%;height:110px;object-fit:cover;display:block;}
-.stamp-img-ph{width:100%;height:110px;background:linear-gradient(135deg,#fff1b5,#c1dbe8);display:flex;align-items:center;justify-content:center;font-size:32px;}
-
-.stamp-body{padding:10px 12px;}
-.stamp-spot-name{font-size:13px;font-weight:bold;color:#634b49;line-height:1.3;margin-bottom:3px;}
-.stamp-area{font-size:11px;color:#888;}
-
-/* VISITED OVERLAY */
-.stamp.visited::after{
-    content:'✅';
-    position:absolute;top:8px;right:8px;
-    font-size:20px;
-    background:rgba(255,255,255,0.9);
-    border-radius:50%;width:32px;height:32px;
-    display:flex;align-items:center;justify-content:center;
-    font-size:16px;
-    box-shadow:0 2px 6px rgba(0,0,0,0.15);
-}
-.stamp.visited .stamp-img{filter:none;}
-.stamp.unvisited .stamp-img,.stamp.unvisited .stamp-img-ph{filter:grayscale(80%) opacity(0.6);}
-.stamp.unvisited::after{
-    content:'🔒';
-    position:absolute;top:8px;right:8px;
-    background:rgba(0,0,0,0.5);
-    border-radius:50%;width:28px;height:28px;
-    display:flex;align-items:center;justify-content:center;
-    font-size:13px;
-}
-
-/* BADGES SECTION */
-.badges-section{margin-bottom:32px;}
-.badges-section h2{font-size:20px;color:#634b49;margin-bottom:16px;padding-bottom:8px;border-bottom:2px solid #fff1b5;}
-.badges-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;}
-.badge-card{background:white;border-radius:12px;padding:18px;box-shadow:0 4px 14px rgba(0,0,0,0.07);display:flex;align-items:center;gap:14px;}
-.badge-card.locked{opacity:0.4;filter:grayscale(1);}
-.badge-icon-big{font-size:36px;flex-shrink:0;}
-.badge-info h4{font-size:14px;color:#634b49;font-weight:bold;margin-bottom:3px;}
-.badge-info p{font-size:12px;color:#888;line-height:1.4;}
-
-footer{background:#43302e;color:white;text-align:center;padding:20px;margin-top:40px;}
-footer p{margin:0;color:white;}
-@media(max-width:600px){
-    header{padding:15px 20px;}
-    .stats-strip{flex-wrap:wrap;gap:16px;}
-    .stat-item{border-right:none;}
-    .stamp-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}
-}
+.trail-block + .trail-block { margin-top: 40px; }
+.trail-block .section-head { align-items: center; }
+.mini-progress { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: .9rem; }
+.mini-progress .progress { width: 120px; height: 8px; }
+.stamps { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+a.stamp { display: block; text-decoration: none; color: var(--ink); transition: transform .18s ease; }
+a.stamp:hover { transform: translateY(-3px) rotate(-.6deg); }
+.stamp-inner { min-height: 180px; position: relative; }
+.stamp .dish { flex: 1; }
+.stamp .dish { font-family: var(--brand); font-size: 1.35rem; line-height: 1.1; }
+.stamp .where { font-size: .82rem; font-weight: 700; }
+.stamp .where span { display: block; font-weight: 500; color: var(--muted); }
+.stamp .post { position: absolute; right: 8px; bottom: 8px; width: 70px; height: 70px; background: rgba(255,255,255,.35); border-radius: 50%; border: 2.5px solid var(--rani-dk);
+  color: var(--rani-dk); display: grid; place-items: center; text-align: center; font-size: .62rem; font-weight: 800; letter-spacing: .06em; line-height: 1.2;
+  transform: rotate(-14deg); opacity: .85; text-transform: uppercase; }
+.stamp .post::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 1px solid currentColor; }
+.stamp.locked .dish { color: var(--muted); }
+.stamp .top { display: flex; justify-content: space-between; align-items: center; font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.stamp .top .lock { display: inline-flex; gap: 4px; align-items: center; }
+.stamp .post { mix-blend-mode: multiply; background: none; opacity: .7; }
+.stamp .top .icon { width: 14px; height: 14px; }
+@media (max-width: 900px) { .cover { grid-template-columns: 1fr; padding: 26px; } .big-count { text-align: left; } }
 </style>
-</head>
-<body>
 
-<?php include 'header.php'; ?>
+<main class="page">
+  <div class="wrap">
+    <section class="cover block-rani">
+      <div>
+        <p class="label">Khau Galli · Mumbai</p>
+        <h1>Food Passport</h1>
+        <p class="owner">Issued to <strong><?= e($user['name']) ?></strong></p>
+        <span class="rank"><?= icon('star') ?> <?= e($rank) ?></span>
+        <div class="progress" role="progressbar" aria-valuenow="<?= $pct ?>" aria-valuemin="0" aria-valuemax="100"><span style="width:<?= max($pct, 2) ?>%"></span></div>
+        <p class="small"><?= $visitedSpots ?> of <?= $totalSpots ?> stamps collected · <?= $pct ?>%</p>
+      </div>
+      <div class="big-count"><?= $visitedSpots ?><small>stamps</small></div>
+    </section>
 
-<!-- Passport Cover -->
-<div class="passport-cover">
-  <div class="passport-emblem">📒</div>
-  <div class="passport-title">Bite by Bite Mumbai</div>
-  <div class="passport-name"><?= htmlspecialchars($user['name']) ?></div>
-  <div class="passport-subtitle">Food Explorer's Passport</div>
+    <section class="section" style="padding-top:28px">
+      <div class="stats">
+        <div class="stat"><div class="num"><?= $visitedSpots ?></div><p class="label">Spots visited</p></div>
+        <div class="stat"><div class="num"><?= $totalSpots - $visitedSpots ?></div><p class="label">Still to try</p></div>
+        <div class="stat"><div class="num"><?= $completedTrails ?>/<?= $totalTrails ?></div><p class="label">Trails finished</p></div>
+        <div class="stat"><div class="num"><?= $earned ?>/<?= count($badges) ?></div><p class="label">Badges earned</p></div>
+      </div>
+    </section>
 
-  <div class="tier-badge">
-    <span class="tier-icon"><?= $tierIcon ?></span>
-    <div class="tier-text">
-      <div class="tier-label">Current Rank</div>
-      <div class="tier-name"><?= $tier ?></div>
-    </div>
-  </div>
+    <section class="section">
+      <div class="section-head"><h2>Badges</h2></div>
+      <div class="seals">
+        <?php foreach ($badges as [$name, $desc, $got]): ?>
+          <div class="seal <?= $got ? '' : 'locked' ?>">
+            <span class="ring"><?= icon($got ? 'star' : 'shield') ?></span>
+            <div><strong><?= e($name) ?></strong><span class="small"><?= e($desc) ?></span></div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    </section>
 
-  <div class="progress-wrap">
-    <div class="progress-bar-bg">
-      <div class="progress-bar-fill" style="width:<?= $pct ?>%;"></div>
-    </div>
-    <div class="progress-label"><?= $visitedSpots ?> of <?= $totalSpots ?> spots visited &nbsp;·&nbsp; <?= $pct ?>% complete</div>
-  </div>
-</div>
+    <section class="section">
+      <div class="section-head" style="margin-bottom:6px"><h2>Stamps</h2></div>
+      <p class="muted" style="margin-bottom:24px">Check in at a spot to stamp it. Tap any stamp to open the spot.</p>
 
-<!-- Stats Strip -->
-<div class="stats-strip">
-  <div class="stat-item"><div class="stat-num"><?= $visitedSpots ?></div><div class="stat-lbl">Spots Visited</div></div>
-  <div class="stat-item"><div class="stat-num"><?= $totalSpots - $visitedSpots ?></div><div class="stat-lbl">Yet to Visit</div></div>
-  <div class="stat-item"><div class="stat-num"><?= $completedTrails ?></div><div class="stat-lbl">Trails Completed</div></div>
-  <div class="stat-item"><div class="stat-num"><?= $totalTrails ?></div><div class="stat-lbl">Total Trails</div></div>
-</div>
-
-<div class="container">
-
-  <!-- Badges -->
-  <div class="badges-section">
-    <h2>🏅 Badges</h2>
-    <div class="badges-grid">
-      <?php
-      $badgeDefs = [
-          ['icon'=>'🌱','name'=>'First Bite',        'desc'=>'Visit your first food spot',         'earned'=> $visitedSpots >= 1],
-          ['icon'=>'🍴','name'=>'Hungry Adventurer',  'desc'=>'Visit 25% of all spots',             'earned'=> $pct >= 25],
-          ['icon'=>'⭐','name'=>'Seasoned Explorer',  'desc'=>'Visit 50% of all spots',             'earned'=> $pct >= 50],
-          ['icon'=>'🏅','name'=>'Trail Connoisseur',  'desc'=>'Visit 75% of all spots',             'earned'=> $pct >= 75],
-          ['icon'=>'👑','name'=>'Mumbai Food Legend', 'desc'=>'Visit every single spot',             'earned'=> $pct === 100],
-          ['icon'=>'🗺️','name'=>'Trail Blazer',       'desc'=>'Complete your first full trail',      'earned'=> $completedTrails >= 1],
-          ['icon'=>'🎖️','name'=>'Trail Master',       'desc'=>'Complete 3 or more trails',           'earned'=> $completedTrails >= 3],
-          ['icon'=>'🌟','name'=>'All Trails Done',    'desc'=>'Complete every trail in Mumbai',      'earned'=> $completedTrails >= $totalTrails && $totalTrails > 0],
-      ];
-      // Add per-trail completion badges
-      foreach ($byTrail as $tid => $trail) {
-          $done  = count(array_filter($trail['spots'], fn($s) => $s['visited']));
-          $total = count($trail['spots']);
-          if ($total > 0) {
-              $badgeDefs[] = [
-                  'icon'   => '📍',
-                  'name'   => $trail['name'] . ' Complete',
-                  'desc'   => 'Visited all spots on ' . $trail['name'],
-                  'earned' => $done === $total,
-              ];
-          }
-      }
-      foreach ($badgeDefs as $b): ?>
-        <div class="badge-card <?= $b['earned'] ? '' : 'locked' ?>">
-          <span class="badge-icon-big"><?= $b['icon'] ?></span>
-          <div class="badge-info">
-            <h4><?= htmlspecialchars($b['name']) ?></h4>
-            <p><?= htmlspecialchars($b['desc']) ?></p>
+      <?php foreach ($byTrail as $tid => $t):
+        $done = count(array_filter($t['spots'], fn($s) => $s['visited_at']));
+        $tot  = count($t['spots']);
+        $tp   = round($done / $tot * 100); ?>
+      <div class="trail-block">
+        <div class="section-head">
+          <div>
+            <h3><a href="trail-details.php?id=<?= (int)$tid ?>" style="text-decoration:none"><?= e($t['name']) ?></a></h3>
+            <p class="small muted"><?= e($t['area']) ?></p>
+          </div>
+          <div class="mini-progress">
+            <?php if ($done === $tot): ?><span class="tag tag-open"><?= icon('check') ?> Complete</span><?php endif; ?>
+            <div class="progress"><span style="width:<?= max($tp, 3) ?>%"></span></div>
+            <?= $done ?>/<?= $tot ?>
           </div>
         </div>
-      <?php endforeach; ?>
-    </div>
-  </div>
-
-  <!-- Trail Stamps -->
-  <?php foreach ($byTrail as $tid => $trail):
-    $doneCount = count(array_filter($trail['spots'], fn($s) => $s['visited']));
-    $totalCount = count($trail['spots']);
-    $trailPct   = $totalCount > 0 ? round(($doneCount / $totalCount) * 100) : 0;
-    $isComplete = $doneCount === $totalCount && $totalCount > 0;
-  ?>
-  <div class="trail-section">
-    <div class="trail-header">
-      <div class="trail-header-left">
-        <h3><?= htmlspecialchars($trail['name']) ?></h3>
-        <p>📍 <?= htmlspecialchars($trail['area']) ?></p>
+        <div class="stamps">
+          <?php foreach ($t['spots'] as $i => $s): $got = (bool)$s['visited_at']; ?>
+          <a href="spot-details.php?id=<?= (int)$s['id'] ?>" class="stamp <?= $got ? $stampTints[$tid % 4] : 'locked' ?>" aria-label="<?= e($s['name']) ?>, <?= $got ? 'visited' : 'not visited yet' ?>">
+            <div class="stamp-inner">
+              <span class="top"><span>Stop <?= $i + 1 ?></span><?php if (!$got): ?><span class="lock"><?= icon('shield') ?> Not yet</span><?php endif; ?></span>
+              <?php if ($got): ?>
+                <span class="post">Visited<br><?= date('j M', strtotime($s['visited_at'])) ?><br><?= date('Y', strtotime($s['visited_at'])) ?></span>
+              <?php endif; ?>
+              <span class="dish"><?= e($s['dish'] ?: $s['name']) ?></span>
+              <span class="where"><?= e($s['name']) ?><span><?= e($s['area']) ?></span></span>
+            </div>
+          </a>
+          <?php endforeach; ?>
+        </div>
       </div>
-      <div class="trail-progress-mini">
-        <div class="trail-progress-text"><?= $doneCount ?>/<?= $totalCount ?> spots</div>
-        <div class="trail-bar-bg"><div class="trail-bar-fill" style="width:<?= $trailPct ?>%;"></div></div>
-        <?php if ($isComplete): ?><span class="complete-badge">✅ Complete!</span><?php endif; ?>
-      </div>
-    </div>
-
-    <div class="stamp-grid">
-      <?php foreach ($trail['spots'] as $s): ?>
-        <a href="spot-details.php?id=<?= $s['id'] ?>" class="stamp <?= $s['visited'] ? 'visited' : 'unvisited' ?>">
-          <?php if ($s['image_url']): ?>
-            <img class="stamp-img" src="<?= htmlspecialchars($s['image_url']) ?>" alt="<?= htmlspecialchars($s['name']) ?>" onerror="this.outerHTML='<div class=stamp-img-ph>🍴</div>'">
-          <?php else: ?>
-            <div class="stamp-img-ph">🍴</div>
-          <?php endif; ?>
-          <div class="stamp-body">
-            <div class="stamp-spot-name"><?= htmlspecialchars($s['name']) ?></div>
-            <div class="stamp-area">📍 <?= htmlspecialchars($s['area']) ?></div>
-          </div>
-        </a>
       <?php endforeach; ?>
-    </div>
+    </section>
   </div>
-  <?php endforeach; ?>
+</main>
 
-</div>
-
-<footer><p>© 2026 Bite by Bite - Mumbai | Created by Shreya Sakala, Gayatri Bedekar & Palak Sanklecha</p></footer>
-</body>
-</html>
+<?php include 'partials/bottom.php'; ?>

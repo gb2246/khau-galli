@@ -1,244 +1,139 @@
 <?php
 session_start();
 require 'db.php';
-if (!isset($_SESSION['user'])) { header("Location: login.php"); exit(); }
-$user   = $_SESSION['user'];
-$budget = intval($_GET['budget'] ?? 0);
-$type   = $_GET['type']   ?? '';
+require 'partials/helpers.php';
+$user   = requireLogin();
+$budget = (int)($_GET['budget'] ?? 0);
+$budget = $budget ? max(50, min(2000, $budget)) : 0;
+$diet   = $_GET['diet'] ?? '';
+if (!in_array($diet, ['', 'veg', 'nonveg'], true)) $diet = '';
 
-function parseMax($range) {
-    preg_match_all('/\d+/', $range ?? '', $m);
-    return !empty($m[0]) ? max($m[0]) : 9999;
+// "₹200-400" -> [200, 400]
+function priceRange(?string $s): array {
+    preg_match_all('/\d+/', $s ?? '', $m);
+    $n = array_map('intval', $m[0]);
+    return $n ? [min($n), max($n)] : [0, 0];
 }
 
-$trailResults = [];
-$spotResults  = [];
-
-if ($budget > 0) {
-    // Trails — filter in PHP after fetching all
-    $trails = $conn->query("SELECT * FROM trails ORDER BY name")->fetch_all(MYSQLI_ASSOC);
+$trailResults = $spotResults = [];
+if ($budget) {
+    $trails = $conn->query("SELECT t.*, COUNT(fs.id) AS spots FROM trails t LEFT JOIN food_spots fs ON fs.trail_id = t.id GROUP BY t.id")->fetch_all(MYSQLI_ASSOC);
     foreach ($trails as $t) {
-        if (parseMax($t['cost']) <= $budget)
-            $trailResults[] = $t;
+        [$lo, $hi] = priceRange($t['cost']);
+        if ($hi && $hi <= $budget) { $t['hi'] = $hi; $trailResults[] = $t; }
     }
+    usort($trailResults, fn($a, $b) => $a['hi'] <=> $b['hi']);
 
-    // Spots — filter by type in SQL if selected, then by price in PHP
-    if ($type && in_array($type, ['veg','nonveg','both'])) {
-        $stmt = $conn->prepare("
-            SELECT fs.*, t.name AS trail_name, t.id AS trail_id
-            FROM food_spots fs
-            JOIN trails t ON fs.trail_id = t.id
-            WHERE fs.type = ?
-            ORDER BY fs.name
-        ");
-        $stmt->bind_param("s", $type);
-    } else {
-        $stmt = $conn->prepare("
-            SELECT fs.*, t.name AS trail_name, t.id AS trail_id
-            FROM food_spots fs
-            JOIN trails t ON fs.trail_id = t.id
-            ORDER BY fs.name
-        ");
+    $sql = "SELECT fs.*, t.name AS trail_name FROM food_spots fs JOIN trails t ON fs.trail_id = t.id";
+    if ($diet === 'veg')    $sql .= " WHERE fs.type = 'veg'";
+    if ($diet === 'nonveg') $sql .= " WHERE fs.type IN ('nonveg','both')";
+    foreach ($conn->query($sql)->fetch_all(MYSQLI_ASSOC) as $s) {
+        [$lo, $hi] = priceRange($s['price_range']);
+        if ($hi && $hi <= $budget) { $s['hi'] = $hi; $spotResults[] = $s; }
     }
-    $stmt->execute();
-    $allSpots = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-    $stmt->close();
-
-    foreach ($allSpots as $s) {
-        if (parseMax($s['price_range']) <= $budget)
-            $spotResults[] = $s;
-    }
+    usort($spotResults, fn($a, $b) => $a['hi'] <=> $b['hi']);
 }
+$shown = $budget ?: 300;
 
-$typeLabel = ['veg'=>'🟢 Veg','nonveg'=>'🔴 Non-Veg','both'=>'🟡 Veg & Non-Veg'];
-$typeClass = ['veg'=>'badge-veg','nonveg'=>'badge-nonveg','both'=>'badge-both'];
+$pageTitle = 'Budget planner';
+$activeNav = 'budget';
+include 'partials/top.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>Budget Planner - Bite by Bite</title>
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
-*{margin:0;padding:0;box-sizing:border-box;}
-body{background:#fff8f0;font-family:Arial,Helvetica,sans-serif;color:#333;min-height:100vh;display:flex;flex-direction:column;}
-<?php include 'header_styles.php'; ?>
-
-.planner-hero{background:linear-gradient(135deg,#634b49,#8b6b68);padding:40px 20px;text-align:center;color:white;}
-.planner-hero h2{font-size:26px;margin-bottom:8px;}
-.planner-hero p{font-size:14px;opacity:0.85;margin-bottom:24px;}
-.budget-form{background:rgba(255,255,255,0.15);border-radius:16px;padding:24px;max-width:560px;margin:0 auto;}
-.budget-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;margin-bottom:16px;}
-.budget-row label{font-size:14px;font-weight:bold;color:white;min-width:60px;text-align:right;}
-.budget-slider{flex:1;min-width:200px;accent-color:#fff1b5;}
-.budget-display{font-size:22px;font-weight:bold;color:#fff1b5;min-width:80px;text-align:left;}
-.type-group{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:16px;}
-.type-btn{padding:8px 18px;border-radius:20px;border:2px solid rgba(255,255,255,0.4);background:transparent;color:white;font-size:13px;font-weight:bold;cursor:pointer;transition:all 0.2s;}
-.type-btn:hover,.type-btn.selected{background:rgba(255,255,255,0.2);border-color:white;}
-.search-btn{display:block;margin:0 auto;padding:12px 32px;background:#fff1b5;color:#634b49;border:none;border-radius:25px;font-weight:bold;font-size:15px;cursor:pointer;transition:background 0.2s;}
-.search-btn:hover{background:#c1dbe8;}
-
-.main-content{flex:1;}
-.container{max-width:900px;margin:28px auto;padding:0 20px;}
-.section-title{font-size:18px;color:#634b49;font-weight:bold;margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #fff1b5;display:flex;justify-content:space-between;align-items:center;}
-.result-count{font-size:13px;color:#888;font-weight:normal;}
-
-.trail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:28px;}
-.trail-card{background:white;padding:20px;border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,0.07);}
-.trail-card h3{color:#634b49;font-size:15px;margin-bottom:6px;}
-.trail-card p{font-size:13px;color:#666;margin-bottom:10px;line-height:1.5;}
-.trail-meta-row{font-size:12px;color:#888;margin-bottom:10px;}
-.card-bottom{display:flex;justify-content:space-between;align-items:center;}
-
-.spot-card{background:white;border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,0.07);margin-bottom:12px;display:flex;overflow:hidden;transition:transform 0.2s;}
-.spot-card:hover{transform:translateY(-2px);}
-.spot-img{width:110px;min-height:100px;object-fit:cover;flex-shrink:0;}
-.spot-img-ph{width:110px;min-height:100px;background:linear-gradient(135deg,#fff1b5,#c1dbe8);display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0;}
-.spot-body{padding:14px;flex:1;}
-.spot-body h3{color:#634b49;font-size:15px;margin-bottom:4px;}
-.spot-meta{font-size:12px;color:#888;margin-bottom:8px;}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
-.badge{padding:3px 10px;border-radius:20px;font-size:11px;font-weight:bold;}
-.badge-veg{background:#e6f9e6;color:#2e7d32;}
-.badge-nonveg{background:#fdecea;color:#b71c1c;}
-.badge-both{background:#fff8e1;color:#f57f17;}
-.badge-cost{background:#f3e5f5;color:#6a1b9a;}
-
-.btn{background:#fff1b5;color:#634b49;padding:8px 18px;border-radius:6px;text-decoration:none;font-weight:bold;font-size:13px;display:inline-block;transition:background 0.2s;}
-.btn:hover{background:#c1dbe8;}
-.btn-sm{background:#fff1b5;color:#634b49;padding:6px 14px;border-radius:6px;text-decoration:none;font-weight:bold;font-size:12px;display:inline-block;transition:background 0.2s;}
-.btn-sm:hover{background:#c1dbe8;}
-
-.empty{color:#aaa;font-style:italic;font-size:14px;padding:16px 0;}
-.prompt-state{text-align:center;padding:50px 20px;color:#aaa;}
-.prompt-state .icon{font-size:44px;margin-bottom:14px;}
-
-footer{background:#43302e;color:white;text-align:center;padding:20px;margin-top:auto;}
-footer p{margin:0;color:white;}
-@media(max-width:600px){header{padding:15px 20px;}.spot-card{flex-direction:column;}.spot-img,.spot-img-ph{width:100%;height:130px;}}
+.planner { border-radius: var(--r-lg); padding: 28px; display: grid; grid-template-columns: 1fr auto; gap: 24px 32px; align-items: end; margin-top: 12px; }
+.planner .amount { font-family: var(--brand); font-size: clamp(3rem, 7vw, 4.6rem); line-height: 1; }
+.planner .amount small { font-family: var(--body); font-size: 1rem; font-weight: 700; opacity: .8; margin-left: 6px; }
+.planner input[type=range] { width: 100%; accent-color: var(--ink); margin-top: 14px; height: 28px; }
+.planner .ticks { display: flex; justify-content: space-between; font-size: .8rem; font-weight: 700; opacity: .75; }
+.planner .diet { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.planner .chip { background: rgba(255,255,255,.5); border-color: rgba(43,36,32,.25); font-family: var(--body); cursor: pointer; }
+.planner .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.fit { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); font-weight: 600; }
+.fit .bar { width: 90px; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.fit .bar span { display: block; height: 100%; background: var(--olive); }
+.result-row { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; padding: 16px 20px; }
+.result-row h3 a { text-decoration: none; }
+@media (max-width: 700px) { .planner { grid-template-columns: 1fr; } .result-row { grid-template-columns: 1fr; } }
 </style>
-</head>
-<body>
 
-<?php include 'header.php'; ?>
+<main class="page">
+  <div class="wrap">
+    <header class="page-hero">
+      <p class="label">Eat well on any budget</p>
+      <h1>Budget planner</h1>
+    </header>
 
-<div class="planner-hero">
-  <h2>💰 Budget Planner</h2>
-  <p>Set your budget and we'll show you trails and spots that fit</p>
-
-  <form class="budget-form" method="GET" action="budget-planner.php">
-    <div class="budget-row">
-      <label>Budget</label>
-      <input type="range" name="budget" class="budget-slider" id="budgetSlider"
-             min="50" max="1000" step="50"
-             value="<?= $budget ?: 300 ?>"
-             oninput="document.getElementById('bdisplay').innerText='₹'+this.value;document.getElementById('bhidden').value=this.value;">
-      <span class="budget-display" id="bdisplay">₹<?= $budget ?: 300 ?></span>
-      <input type="hidden" name="budget" id="bhidden" value="<?= $budget ?: 300 ?>">
-    </div>
-
-    <div class="budget-row" style="flex-direction:column;gap:8px;">
-      <label style="text-align:center;">Food type</label>
-      <div class="type-group">
-        <?php foreach ([''=>'All','veg'=>'🟢 Veg','nonveg'=>'🔴 Non-Veg','both'=>'🟡 Both'] as $val=>$lbl): ?>
-          <button type="button" class="type-btn <?= $type===$val?'selected':'' ?>"
-                  onclick="selectType('<?= $val ?>',this)">
-            <?= $lbl ?>
-          </button>
-        <?php endforeach; ?>
-      </div>
-      <input type="hidden" name="type" id="typeInput" value="<?= htmlspecialchars($type) ?>">
-    </div>
-
-    <button type="submit" class="search-btn">Find Options</button>
-  </form>
-</div>
-
-<div class="main-content">
-<div class="container">
-
-<?php if ($budget > 0): ?>
-
-  <!-- TRAILS -->
-  <div class="section-title">
-    Trails within ₹<?= $budget ?>
-    <span class="result-count"><?= count($trailResults) ?> found</span>
-  </div>
-
-  <?php if (empty($trailResults)): ?>
-    <p class="empty">No trails found within ₹<?= $budget ?>. Try increasing your budget.</p>
-  <?php else: ?>
-    <div class="trail-grid">
-      <?php foreach ($trailResults as $t): ?>
-        <div class="trail-card">
-          <h3><?= htmlspecialchars($t['name']) ?></h3>
-          <div class="trail-meta-row">📍 <?= htmlspecialchars($t['area']) ?> &nbsp;·&nbsp; ⏱ <?= htmlspecialchars($t['duration'] ?? '–') ?></div>
-          <p><?= htmlspecialchars($t['description']) ?></p>
-          <div class="card-bottom">
-            <span style="font-weight:bold;color:#6a1b9a;font-size:14px;">💰 <?= htmlspecialchars($t['cost']) ?></span>
-            <a href="trail-details.php?id=<?= $t['id'] ?>" class="btn">View Trail</a>
-          </div>
-        </div>
-      <?php endforeach; ?>
-    </div>
-  <?php endif; ?>
-
-  <!-- SPOTS -->
-  <div class="section-title" style="margin-top:10px;">
-    Food Spots within ₹<?= $budget ?><?= $type ? ' &nbsp;·&nbsp; '.htmlspecialchars($typeLabel[$type]??'') : '' ?>
-    <span class="result-count"><?= count($spotResults) ?> found</span>
-  </div>
-
-  <?php if (empty($spotResults)): ?>
-    <p class="empty">No spots found within this budget<?= $type ? ' and type filter' : '' ?>. Try adjusting your filters.</p>
-  <?php else: ?>
-    <?php foreach ($spotResults as $s): ?>
-      <div class="spot-card">
-        <?php if ($s['image_url']): ?>
-          <img class="spot-img" src="<?= htmlspecialchars($s['image_url']) ?>" alt="<?= htmlspecialchars($s['name']) ?>" onerror="this.outerHTML='<div class=spot-img-ph>🍴</div>'">
-        <?php else: ?><div class="spot-img-ph">🍴</div><?php endif; ?>
-        <div class="spot-body">
-          <h3><?= htmlspecialchars($s['name']) ?></h3>
-          <div class="spot-meta">📍 <?= htmlspecialchars($s['area']) ?> &nbsp;·&nbsp; <?= htmlspecialchars($s['trail_name']) ?></div>
-          <div class="tags">
-            <span class="badge <?= $typeClass[$s['type']] ?? 'badge-both' ?>"><?= $typeLabel[$s['type']] ?? $s['type'] ?></span>
-            <span class="badge badge-cost">💰 <?= htmlspecialchars($s['price_range']) ?></span>
-          </div>
-          <a href="spot-details.php?id=<?= $s['id'] ?>" class="btn-sm">View Spot →</a>
+    <form class="planner block-tangerine" method="get" action="budget-planner.php">
+      <div>
+        <label for="budget" style="margin:0">How much can you spend per person?</label>
+        <div class="amount">₹<span id="amt"><?= $shown ?></span><small>per person</small></div>
+        <input type="range" id="budget" name="budget" min="50" max="1000" step="50" value="<?= min($shown, 1000) ?>" oninput="document.getElementById('amt').textContent=this.value">
+        <div class="ticks"><span>₹50</span><span>₹500</span><span>₹1000</span></div>
+        <input type="hidden" name="diet" id="dietInput" value="<?= e($diet) ?>">
+        <div class="diet" role="group" aria-label="Diet">
+          <?php foreach (['' => 'Everything', 'veg' => 'Pure veg', 'nonveg' => 'Non-veg'] as $v => $l): ?>
+            <button type="button" class="chip <?= $diet === $v ? 'on' : '' ?>" onclick="pickDiet('<?= $v ?>', this)"><?= $l ?></button>
+          <?php endforeach; ?>
         </div>
       </div>
-    <?php endforeach; ?>
-  <?php endif; ?>
+      <button class="btn" type="submit">Show what fits <?= icon('arrow') ?></button>
+    </form>
 
-<?php else: ?>
-  <div class="prompt-state">
-    <div class="icon">💰</div>
-    <p>Set your budget above and tap <strong>Find Options</strong> to see matching trails and spots.</p>
+    <?php if (!$budget): ?>
+      <div class="empty" style="margin-top:28px">
+        <?= icon('wallet') ?>
+        <h3>Set a budget to start</h3>
+        <p>We'll show trails and spots where a meal costs no more than that.</p>
+      </div>
+    <?php else: ?>
+      <section class="section" style="padding-top:36px">
+        <div class="section-head"><h2>Trails under ₹<?= $budget ?></h2><span class="muted small"><?= count($trailResults) ?> found</span></div>
+        <?php if (!$trailResults): ?>
+          <div class="empty"><h3>No full trail fits ₹<?= $budget ?></h3><p>Try a little more, or pick single spots below.</p></div>
+        <?php else: ?>
+          <div class="spot-list">
+            <?php foreach ($trailResults as $t): ?>
+            <article class="card result-row">
+              <div>
+                <h3><a href="trail-details.php?id=<?= (int)$t['id'] ?>"><?= e($t['name']) ?></a></h3>
+                <div class="meta" style="margin:4px 0 8px"><span><?= e($t['area']) ?></span><span><?= (int)$t['spots'] ?> spots</span><?php if ($t['duration']): ?><span><?= e($t['duration']) ?></span><?php endif; ?></div>
+                <div class="fit"><span class="tag tag-cost"><?= e($t['cost']) ?></span><span class="bar"><span style="width:<?= round($t['hi'] / $budget * 100) ?>%"></span></span> ₹<?= $budget - $t['hi'] ?> to spare</div>
+              </div>
+              <a class="btn btn-outline btn-sm" href="trail-details.php?id=<?= (int)$t['id'] ?>">View trail</a>
+            </article>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>Spots under ₹<?= $budget ?></h2><span class="muted small"><?= count($spotResults) ?> found</span></div>
+        <?php if (!$spotResults): ?>
+          <div class="empty"><h3>Nothing fits yet</h3><p>Raise the budget<?= $diet ? ' or remove the diet filter' : '' ?>.</p></div>
+        <?php else: ?>
+          <div class="grid">
+            <?php foreach ($spotResults as $s): ?>
+            <a class="card" href="spot-details.php?id=<?= (int)$s['id'] ?>">
+              <div class="card-body">
+                <p class="label"><?= e($s['area']) ?></p>
+                <h3><?= e($s['name']) ?></h3>
+                <div class="tags"><?= typeTag($s['type']) ?><span class="tag tag-cost"><?= e($s['price_range']) ?></span></div>
+              </div>
+              <div class="card-foot"><span class="small muted">On <?= e($s['trail_name']) ?></span><span class="small" style="font-weight:700">View →</span></div>
+            </a>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </section>
+    <?php endif; ?>
   </div>
-<?php endif; ?>
-
-</div><!-- container -->
-</div><!-- main-content -->
-
-<footer>
-  <p>© 2026 Bite by Bite - Mumbai | Created by Shreya Sakala, Gayatri Bedekar & Palak Sanklecha
-  &nbsp;·&nbsp; <a href="cookie-preferences.php" style="color:#fff1b5;">Cookie Preferences</a></p>
-</footer>
+</main>
 
 <script>
-function selectType(val, btn){
-    document.querySelectorAll('.type-btn').forEach(b => b.classList.remove('selected'));
-    btn.classList.add('selected');
-    document.getElementById('typeInput').value = val;
-}
-// Keep slider and hidden input in sync
-const slider = document.getElementById('budgetSlider');
-if(slider){
-    slider.addEventListener('input', function(){
-        document.getElementById('bhidden').value = this.value;
-        document.getElementById('bdisplay').innerText = '₹' + this.value;
-    });
+function pickDiet(v, el){
+  document.getElementById('dietInput').value = v;
+  document.querySelectorAll('.planner .chip').forEach(function(c){ c.classList.toggle('on', c === el); });
 }
 </script>
-</body>
-</html>
+
+<?php include 'partials/bottom.php'; ?>

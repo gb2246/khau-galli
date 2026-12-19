@@ -1,208 +1,169 @@
 <?php
 session_start();
 require 'db.php';
+require 'partials/helpers.php';
+$user = requireLogin();
 
-if (!isset($_SESSION['user'])) {
-    header("Location: login.php");
-    exit();
-}
-
-$user = $_SESSION['user'];
-
-// Fetch all spots that have coordinates
 $spots = $conn->query("
-    SELECT fs.*, t.name AS trail_name, t.id AS trail_id
+    SELECT fs.id, fs.name, fs.area, fs.type, fs.price_range, fs.latitude, fs.longitude,
+           t.name AS trail_name,
+           (SELECT ROUND(AVG(rating),1) FROM reviews r WHERE r.spot_id = fs.id) AS avg_rating
     FROM food_spots fs
     JOIN trails t ON fs.trail_id = t.id
     WHERE fs.latitude IS NOT NULL AND fs.longitude IS NOT NULL
 ")->fetch_all(MYSQLI_ASSOC);
 
-$typeLabel = ['veg' => '🟢 Veg', 'nonveg' => '🔴 Non-Veg', 'both' => '🟡 Veg & Non-Veg'];
-$typeClass = ['veg' => 'badge-veg', 'nonveg' => 'badge-nonveg', 'both' => 'badge-both'];
+// Starting points for people who can't (or don't want to) share their location
+$places = [
+    'CST'     => [18.9398, 72.8355],
+    'Colaba'  => [18.9067, 72.8147],
+    'Girgaon' => [18.9543, 72.8170],
+    'Dadar'   => [19.0178, 72.8478],
+    'Matunga' => [19.0270, 72.8553],
+    'Bandra'  => [19.0596, 72.8295],
+    'Andheri' => [19.1197, 72.8468],
+];
+
+$pageTitle = 'Nearby';
+$activeNav = 'nearby';
+include 'partials/top.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>Nearby Spots - Bite by Bite</title>
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
-*{margin:0;padding:0;box-sizing:border-box;}
-body{background:#fff8f0;font-family:Arial,Helvetica,sans-serif;color:#333;}
-<?php include 'header_styles.php'; ?>
-
-.nearby-hero{background:linear-gradient(135deg,#634b49,#8b6b68);padding:40px 20px;text-align:center;color:white;}
-.nearby-hero h2{font-size:26px;margin-bottom:8px;}
-.nearby-hero p{font-size:14px;opacity:0.85;margin-bottom:22px;}
-.locate-btn{background:#fff1b5;color:#634b49;padding:12px 28px;border:none;border-radius:25px;font-weight:bold;font-size:15px;cursor:pointer;transition:background 0.2s;}
-.locate-btn:hover{background:#c1dbe8;}
-.locate-btn:disabled{opacity:0.6;cursor:not-allowed;}
-
-.container{max-width:900px;margin:30px auto;padding:0 20px;}
-.status-msg{text-align:center;padding:20px;color:#888;font-size:14px;font-style:italic;}
-
-.radius-bar{display:flex;align-items:center;gap:12px;margin-bottom:20px;background:white;padding:14px 18px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,0.07);}
-.radius-bar label{font-size:13px;font-weight:bold;color:#634b49;white-space:nowrap;}
-.radius-bar input{flex:1;accent-color:#634b49;}
-.radius-bar span{font-size:14px;font-weight:bold;color:#634b49;min-width:50px;}
-
-.results-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;}
-.results-header h3{font-size:16px;color:#634b49;font-weight:bold;}
-.result-count{font-size:13px;color:#888;}
-
-.spot-card{background:white;border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,0.07);margin-bottom:14px;display:flex;overflow:hidden;transition:transform 0.2s;}
-.spot-card:hover{transform:translateY(-2px);}
-.spot-img{width:110px;min-height:100px;object-fit:cover;flex-shrink:0;}
-.spot-img-ph{width:110px;min-height:100px;background:linear-gradient(135deg,#fff1b5,#c1dbe8);display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0;}
-.spot-body{padding:14px;flex:1;}
-.spot-body h3{color:#634b49;font-size:15px;margin-bottom:4px;}
-.spot-meta{font-size:12px;color:#888;margin-bottom:8px;}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
-.badge{padding:3px 10px;border-radius:20px;font-size:11px;font-weight:bold;}
-.badge-veg{background:#e6f9e6;color:#2e7d32;}
-.badge-nonveg{background:#fdecea;color:#b71c1c;}
-.badge-both{background:#fff8e1;color:#f57f17;}
-.badge-cost{background:#f3e5f5;color:#6a1b9a;}
-.distance-badge{background:#e3f2fd;color:#1565c0;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:bold;}
-.btn-sm{background:#fff1b5;color:#634b49;padding:6px 14px;border-radius:6px;text-decoration:none;font-weight:bold;font-size:12px;}
-.btn-sm:hover{background:#c1dbe8;}
-
-.empty-state{text-align:center;padding:50px 20px;color:#aaa;}
-.empty-state .icon{font-size:44px;margin-bottom:14px;}
-.empty-state p{font-size:15px;}
-
-footer{background:#43302e;color:white;text-align:center;padding:20px;margin-top:40px;}
-footer p{margin:0;color:white;}
-@media(max-width:600px){header{padding:15px 20px;}.spot-card{flex-direction:column;}.spot-img,.spot-img-ph{width:100%;height:130px;}}
+.locate { border-radius: var(--r-lg); padding: 28px; display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; }
+.locate h2 { margin-bottom: 6px; }
+.locate p { opacity: .9; }
+.or-pick { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.or-pick .chip { background: rgba(255,255,255,.14); color: #fff; border-color: rgba(255,255,255,.35); cursor: pointer; font-family: var(--body); }
+.or-pick .chip:hover, .or-pick .chip.on { background: #fff; color: var(--ink); border-color: #fff; }
+.controls { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin: 28px 0 18px; }
+.controls .range { display: flex; align-items: center; gap: 12px; flex: 1 1 280px; }
+.controls input[type=range] { flex: 1; accent-color: var(--rani); }
+.controls .range output { font-weight: 800; min-width: 54px; }
+.near { display: grid; grid-template-columns: 72px 1fr auto; gap: 18px; align-items: center; padding: 16px 20px; }
+.dist { text-align: center; }
+.dist strong { display: block; font-family: var(--brand); font-size: 1.5rem; line-height: 1.1; color: var(--rani); }
+.dist span { font-size: .78rem; font-weight: 700; color: var(--muted); }
+.near h3 a { text-decoration: none; }
+.near .meta { margin: 2px 0 8px; }
+.near-actions { display: flex; gap: 8px; }
+@media (max-width: 700px) {
+  .locate { grid-template-columns: 1fr; }
+  .near { grid-template-columns: 56px 1fr; }
+  .near-actions { grid-column: 1 / -1; }
+}
 </style>
-</head>
-<body>
 
-<?php include 'header.php'; ?>
+<main class="page">
+  <div class="wrap">
+    <header class="page-hero">
+      <p class="label">Within walking distance</p>
+      <h1>Nearby</h1>
+    </header>
 
-<div class="nearby-hero">
-  <h2>📍 Spots Near You</h2>
-  <p>Allow location access and we'll show you the closest food spots</p>
-  <button class="locate-btn" id="locateBtn" onclick="getLocation()">📍 Find Nearby Spots</button>
-</div>
+    <section class="locate block-neel" style="margin-top:12px">
+      <div>
+        <h2>What's good around you?</h2>
+        <p>Share your location and we'll sort every spot by distance. Nothing is saved.</p>
+        <div class="or-pick">
+          <span class="small" style="font-weight:700">Or start from a Mumbai area:</span>
+          <?php foreach ($places as $name => [$la, $lo]): ?>
+            <button type="button" class="chip" data-lat="<?= $la ?>" data-lng="<?= $lo ?>" onclick="useArea(this)"><?= e($name) ?></button>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <button class="btn btn-marigold" id="locateBtn" onclick="locate()"><?= icon('nav') ?> <span>Use my location</span></button>
+    </section>
 
-<div class="container">
-  <div id="statusMsg" class="status-msg">Tap the button above to find food spots near you.</div>
+    <div id="results" hidden>
+      <div class="controls">
+        <div class="range">
+          <label for="radius" style="margin:0">Within</label>
+          <input type="range" id="radius" min="1" max="25" value="5" oninput="setRadius(this.value)">
+          <output id="radiusOut">5 km</output>
+        </div>
+        <select id="typeFilter" onchange="render()" aria-label="Food type" style="width:auto">
+          <option value="">Veg and non-veg</option>
+          <option value="veg">Pure veg</option>
+          <option value="nonveg">Non-veg</option>
+        </select>
+      </div>
+      <p class="small muted" id="countLine" style="margin-bottom:14px"></p>
+      <div class="spot-list" id="list"></div>
+    </div>
 
-  <div id="radiusWrap" style="display:none;">
-    <div class="radius-bar">
-      <label>Search radius</label>
-      <input type="range" id="radiusSlider" min="1" max="20" value="5" oninput="updateRadius(this.value)">
-      <span id="radiusDisplay">5 km</span>
+    <div class="empty" id="startHint" style="margin-top:28px">
+      <?= icon('pin') ?>
+      <h3>Pick a starting point</h3>
+      <p>Use your location, or tap an area above to explore from there.</p>
     </div>
   </div>
-
-  <div id="resultsHeader" style="display:none;" class="results-header">
-    <h3>Nearby food spots</h3>
-    <span class="result-count" id="resultCount"></span>
-  </div>
-
-  <div id="spotsList"></div>
-</div>
-
-<footer><p>© 2026 Bite by Bite - Mumbai | Created by Shreya Sakala, Gayatri Bedekar & Palak Sanklecha</p></footer>
+</main>
 
 <script>
-// All spots with coordinates from PHP
-const allSpots = <?= json_encode($spots, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-const typeLabel = { veg:'🟢 Veg', nonveg:'🔴 Non-Veg', both:'🟡 Veg & Non-Veg' };
-const typeClass = { veg:'badge-veg', nonveg:'badge-nonveg', both:'badge-both' };
+var SPOTS = <?= json_encode($spots, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+var here = null, radiusKm = 5;
+var TYPES = { veg: ['tag-veg', 'Veg'], nonveg: ['tag-nonveg', 'Non-veg'], both: ['tag-both', 'Veg & non-veg'] };
 
-// Escape text before putting it into HTML (prevents cross-site scripting)
-function esc(v){
-    return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function km(a, b, c, d){ var R = 6371, x = (c - a) * Math.PI / 180, y = (d - b) * Math.PI / 180;
+  var h = Math.sin(x/2) * Math.sin(x/2) + Math.cos(a * Math.PI/180) * Math.cos(c * Math.PI/180) * Math.sin(y/2) * Math.sin(y/2);
+  return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)); }
+
+function start(lat, lng, label){
+  here = { lat: lat, lng: lng, label: label };
+  document.getElementById('results').hidden = false;
+  document.getElementById('startHint').hidden = true;
+  render();
 }
-
-let userLat = null, userLng = null;
-let radiusKm = 5;
-
-function getLocation(){
-    const btn = document.getElementById('locateBtn');
-    btn.disabled = true;
-    btn.innerText = '⏳ Getting location...';
-    document.getElementById('statusMsg').innerText = 'Requesting location access...';
-
-    if(!navigator.geolocation){
-        document.getElementById('statusMsg').innerText = 'Geolocation is not supported by your browser.';
-        btn.disabled = false; btn.innerText = '📍 Find Nearby Spots';
-        return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-        pos => {
-            userLat = pos.coords.latitude;
-            userLng = pos.coords.longitude;
-            btn.innerText = '🔄 Refresh';
-            btn.disabled = false;
-            document.getElementById('radiusWrap').style.display = 'block';
-            document.getElementById('resultsHeader').style.display = 'flex';
-            renderNearby();
-        },
-        err => {
-            document.getElementById('statusMsg').innerText = 'Could not get your location. Please allow location access and try again.';
-            btn.disabled = false; btn.innerText = '📍 Try Again';
-        }
-    );
+function locate(){
+  var btn = document.getElementById('locateBtn'), t = btn.querySelector('span');
+  if (!navigator.geolocation) { showToast('Your browser can\'t share location. Pick an area instead.'); return; }
+  btn.disabled = true; t.textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(function(p){
+    btn.disabled = false; t.textContent = 'Update location';
+    document.querySelectorAll('.or-pick .chip').forEach(function(c){ c.classList.remove('on'); });
+    start(p.coords.latitude, p.coords.longitude, 'you');
+  }, function(){
+    btn.disabled = false; t.textContent = 'Use my location';
+    showToast('Location is off. Pick an area to start from instead.');
+  }, { enableHighAccuracy: true, timeout: 10000 });
 }
-
-function haversineKm(lat1, lng1, lat2, lng2){
-    const R = 6371;
-    const dLat = (lat2-lat1)*Math.PI/180;
-    const dLng = (lng2-lng1)*Math.PI/180;
-    const a = Math.sin(dLat/2)*Math.sin(dLat/2) +
-              Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*
-              Math.sin(dLng/2)*Math.sin(dLng/2);
-    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+function useArea(el){
+  document.querySelectorAll('.or-pick .chip').forEach(function(c){ c.classList.toggle('on', c === el); });
+  start(parseFloat(el.dataset.lat), parseFloat(el.dataset.lng), el.textContent);
 }
+function setRadius(v){ radiusKm = +v; document.getElementById('radiusOut').textContent = v + ' km'; render(); }
 
-function updateRadius(val){
-    radiusKm = parseInt(val);
-    document.getElementById('radiusDisplay').innerText = val + ' km';
-    if(userLat) renderNearby();
-}
+function render(){
+  if (!here) return;
+  var type = document.getElementById('typeFilter').value;
+  var rows = SPOTS.map(function(s){ return Object.assign({}, s, { d: km(here.lat, here.lng, +s.latitude, +s.longitude) }); })
+    .filter(function(s){ return s.d <= radiusKm && (!type || s.type === type || (type === 'nonveg' && s.type === 'both')); })
+    .sort(function(a, b){ return a.d - b.d; });
 
-function renderNearby(){
-    const statusEl  = document.getElementById('statusMsg');
-    const listEl    = document.getElementById('spotsList');
-    const countEl   = document.getElementById('resultCount');
-
-    // Calculate distances
-    const withDist = allSpots.map(s => ({
-        ...s,
-        distKm: haversineKm(userLat, userLng, parseFloat(s.latitude), parseFloat(s.longitude))
-    })).filter(s => s.distKm <= radiusKm).sort((a,b) => a.distKm - b.distKm);
-
-    countEl.innerText = withDist.length + ' spot' + (withDist.length!==1?'s':'') + ' found';
-
-    if(withDist.length === 0){
-        statusEl.style.display = 'block';
-        statusEl.innerText = 'No food spots found within ' + radiusKm + ' km. Try increasing the radius.';
-        listEl.innerHTML = '';
-        return;
-    }
-
-    statusEl.style.display = 'none';
-    listEl.innerHTML = withDist.map(s => `
-        <div class="spot-card">
-            ${s.image_url ? `<img class="spot-img" src="${esc(s.image_url)}" onerror="this.outerHTML='<div class=spot-img-ph>🍴</div>'">` : '<div class="spot-img-ph">🍴</div>'}
-            <div class="spot-body">
-                <h3>${esc(s.name)}</h3>
-                <div class="spot-meta">📍 ${esc(s.area)} · on ${esc(s.trail_name)}</div>
-                <div class="tags">
-                    <span class="badge ${typeClass[s.type]||'badge-both'}">${typeLabel[s.type]||esc(s.type)}</span>
-                    <span class="badge badge-cost">💰 ${esc(s.price_range||'–')}</span>
-                    <span class="distance-badge">📍 ${s.distKm < 1 ? Math.round(s.distKm*1000)+'m' : s.distKm.toFixed(1)+'km'} away</span>
-                </div>
-                <a href="spot-details.php?id=${encodeURIComponent(s.id)}" class="btn-sm">View Spot →</a>
-            </div>
-        </div>
-    `).join('');
+  document.getElementById('countLine').textContent = rows.length + ' spot' + (rows.length === 1 ? '' : 's') + ' within ' + radiusKm + ' km of ' + here.label;
+  var list = document.getElementById('list');
+  if (!rows.length) {
+    list.innerHTML = '<div class="empty"><h3>Nothing within ' + radiusKm + ' km</h3><p>Drag the slider to look a little further.</p></div>';
+    return;
+  }
+  list.innerHTML = rows.map(function(s){
+    var dist = s.d < 1 ? Math.round(s.d * 1000) + '' : s.d.toFixed(1), unit = s.d < 1 ? 'm away' : 'km away';
+    var walk = Math.max(1, Math.round(s.d / 4.5 * 60));
+    var tp = TYPES[s.type] || ['', esc(s.type)];
+    var dir = 'https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=' + here.lat + ',' + here.lng + '&destination=' + s.latitude + ',' + s.longitude;
+    return '<article class="card near">'
+      + '<div class="dist"><strong>' + dist + '</strong><span>' + unit + '</span></div>'
+      + '<div><h3><a href="spot-details.php?id=' + encodeURIComponent(s.id) + '">' + esc(s.name) + '</a></h3>'
+      + '<div class="meta"><span>' + esc(s.area) + '</span><span>' + (s.d < 3 ? '~' + walk + ' min walk' : 'on ' + esc(s.trail_name)) + '</span></div>'
+      + '<div class="tags"><span class="tag ' + tp[0] + '">' + tp[1] + '</span>'
+      + (s.price_range ? '<span class="tag tag-cost">' + esc(s.price_range) + '</span>' : '')
+      + (s.avg_rating ? '<span class="tag">★ ' + esc(s.avg_rating) + '</span>' : '') + '</div></div>'
+      + '<div class="near-actions"><a class="btn btn-sm btn-outline" href="spot-details.php?id=' + encodeURIComponent(s.id) + '">View</a>'
+      + '<a class="btn btn-sm btn-primary" target="_blank" rel="noopener" href="' + esc(dir) + '">Directions</a></div>'
+      + '</article>';
+  }).join('');
 }
 </script>
-</body>
-</html>
+
+<?php include 'partials/bottom.php'; ?>
