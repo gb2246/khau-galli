@@ -182,6 +182,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash($msg, $added > 0);
             }
         }
+    } elseif ($action === 'save_pins') {
+        $saved = 0;
+        $stmt = $conn->prepare("UPDATE food_spots SET latitude = ?, longitude = ? WHERE id = ? AND latitude IS NULL");
+        foreach ((array)($_POST['pins'] ?? []) as $pin) {
+            $parts = explode(',', (string)$pin);
+            if (count($parts) !== 3) continue;
+            [$pid, $plat, $plng] = $parts;
+            if (!ctype_digit($pid) || !is_numeric($plat) || !is_numeric($plng)) continue;
+            $plat = (float)$plat; $plng = (float)$plng; $pid = (int)$pid;
+            if ($plat < 6 || $plat > 37 || $plng < 68 || $plng > 98) continue; // must be in India
+            $stmt->bind_param('ddi', $plat, $plng, $pid);
+            $stmt->execute();
+            $saved += $stmt->affected_rows;
+        }
+        flash("Saved pins for $saved spots.");
     } elseif ($action === 'feature_trail') {
         $f = (int)!empty($_POST['featured']);
         $stmt = $conn->prepare("UPDATE user_trails SET featured = ? WHERE id = ?");
@@ -229,7 +244,7 @@ unset($_SESSION['flash']);
 
 // ---------- data ----------
 $trails = $conn->query("SELECT t.*, COUNT(fs.id) AS spots FROM trails t LEFT JOIN food_spots fs ON fs.trail_id = t.id GROUP BY t.id ORDER BY t.name")->fetch_all(MYSQLI_ASSOC);
-$spots  = $conn->query("SELECT fs.*, t.name AS trail_name,
+$spots  = $conn->query("SELECT fs.*, t.name AS trail_name, t.city AS trail_city,
             (SELECT GROUP_CONCAT(dish_name ORDER BY id SEPARATOR ', ') FROM dishes d WHERE d.spot_id = fs.id) AS dishes
           FROM food_spots fs JOIN trails t ON fs.trail_id = t.id ORDER BY t.name, fs.name")->fetch_all(MYSQLI_ASSOC);
 $counts = $conn->query("SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM reviews) AS reviews,
@@ -421,6 +436,74 @@ dialog h3 { margin-bottom: 16px; }
 
     <?php elseif ($tab === 'spots'): ?>
       <div class="add-bar"><p class="muted"><?= count($spots) ?> spots</p><button class="btn btn-primary btn-sm" onclick="editSpot({})">Add spot</button></div>
+      <?php $unpinned = array_values(array_filter($spots, fn($s) => $s['latitude'] === null || $s['latitude'] === '')); ?>
+      <?php if ($unpinned): ?>
+      <div class="panel" id="pinPanel" style="margin-bottom:20px">
+        <h3 style="margin-top:0"><?= count($unpinned) ?> spots have no map pin</h3>
+        <p class="muted">Without a pin, a spot can't show up on Nearby. This looks each one up on OpenStreetMap (free) from your browser, about one per second. Check the results, untick anything wrong, then save.</p>
+        <button type="button" class="btn btn-primary btn-sm" id="findPins">Find missing pins</button>
+        <span class="small muted" id="pinStatus"></span>
+        <form method="post" id="pinForm" hidden style="margin-top:16px">
+          <?= csrf_field() ?><input type="hidden" name="action" value="save_pins">
+          <div class="table-wrap"><table>
+            <thead><tr><th></th><th>Spot</th><th>Found</th><th>Match</th></tr></thead>
+            <tbody id="pinRows"></tbody>
+          </table></div>
+          <button class="btn btn-primary btn-sm" type="submit" style="margin-top:12px">Save ticked pins</button>
+        </form>
+      </div>
+      <script>
+      (() => {
+        const spots = <?= json_encode(array_map(fn($s) => ['id' => (int)$s['id'], 'name' => $s['name'], 'area' => $s['area'], 'city' => $s['trail_city'] ?: 'Mumbai'], $unpinned), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const btn = document.getElementById('findPins'), status = document.getElementById('pinStatus');
+        const rows = document.getElementById('pinRows'), form = document.getElementById('pinForm');
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        // Mumbai Metropolitan Region, so a same-named place elsewhere isn't picked
+        const base = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=in&viewbox=72.75,19.40,73.25,18.85&bounded=1&q=';
+        async function look(q) {
+          const r = await fetch(base + encodeURIComponent(q), { headers: { 'Accept': 'application/json' } });
+          if (!r.ok) throw new Error('lookup failed');
+          const j = await r.json();
+          return j[0] || null;
+        }
+        function row(s, hit, kind) {
+          const tr = document.createElement('tr');
+          const td = (t) => { const c = document.createElement('td'); if (t !== undefined) c.textContent = t; tr.appendChild(c); return c; };
+          const box = td();
+          if (hit) {
+            const cb = document.createElement('input'); cb.type = 'checkbox'; cb.name = 'pins[]';
+            cb.value = s.id + ',' + (+hit.lat).toFixed(6) + ',' + (+hit.lon).toFixed(6); cb.checked = true; box.appendChild(cb);
+          }
+          td(s.name + (s.area ? ' · ' + s.area : ''));
+          const found = td();
+          if (hit) {
+            const a = document.createElement('a'); a.target = '_blank'; a.rel = 'noopener';
+            a.href = 'https://www.openstreetmap.org/?mlat=' + hit.lat + '&mlon=' + hit.lon + '#map=17/' + hit.lat + '/' + hit.lon;
+            a.textContent = hit.display_name.split(',').slice(0, 3).join(','); found.appendChild(a);
+          } else found.textContent = 'Not found: add it by hand with Edit';
+          const tag = td(); const sp = document.createElement('span');
+          sp.className = 'tag ' + (kind === 'exact' ? 'tag-open' : ''); sp.textContent = kind === 'exact' ? 'Exact place' : kind === 'area' ? 'Area only (approx.)' : '—';
+          tag.appendChild(sp);
+          rows.appendChild(tr);
+        }
+        btn.addEventListener('click', async () => {
+          btn.disabled = true; form.hidden = false; rows.textContent = '';
+          let n = 0;
+          for (const s of spots) {
+            n++; status.textContent = ' Looking up ' + n + ' of ' + spots.length + '…';
+            try {
+              let hit = await look(s.name + ', ' + (s.area ? s.area + ', ' : '') + s.city);
+              let kind = 'exact';
+              if (!hit && s.area) { await sleep(1100); hit = await look(s.area + ', ' + s.city); kind = 'area'; }
+              row(s, hit, hit ? kind : 'none');
+            } catch (e) { row(s, null, 'none'); }
+            await sleep(1100); // OpenStreetMap's free service allows one lookup per second
+          }
+          status.textContent = ' Done. Check the links, untick anything wrong, then save.';
+        });
+      })();
+      </script>
+      <?php endif; ?>
       <div class="table-wrap"><table>
         <thead><tr><th>Spot</th><th>Trail</th><th>Type</th><th>Price</th><th>Map</th><th></th></tr></thead>
         <tbody><?php foreach ($spots as $s): ?>

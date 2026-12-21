@@ -22,6 +22,12 @@ $places = [
     'Matunga' => [19.0270, 72.8553],
     'Bandra'  => [19.0596, 72.8295],
     'Andheri' => [19.1197, 72.8468],
+    'Vile Parle' => [19.0996, 72.8437],
+    'Chembur'    => [19.0622, 72.9005],
+    'Ghatkopar'  => [19.0864, 72.9081],
+    'Powai'      => [19.1176, 72.9060],
+    'Mulund'     => [19.1726, 72.9565],
+    'Thane'      => [19.1860, 72.9756],
 ];
 
 $pageTitle = 'Nearby';
@@ -65,7 +71,7 @@ include 'partials/top.php';
         <h2>What's good around you?</h2>
         <p>Share your location and we'll sort every spot by distance. Nothing is saved.</p>
         <div class="or-pick">
-          <span class="small" style="font-weight:700">Or start from a Mumbai area:</span>
+          <span class="small" style="font-weight:700">Or start from an area:</span>
           <?php foreach ($places as $name => [$la, $lo]): ?>
             <button type="button" class="chip" data-lat="<?= $la ?>" data-lng="<?= $lo ?>" onclick="useArea(this)"><?= e($name) ?></button>
           <?php endforeach; ?>
