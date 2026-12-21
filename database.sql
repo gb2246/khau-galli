@@ -27,7 +27,7 @@ CREATE TABLE users (
   role        ENUM('user','admin') NOT NULL DEFAULT 'user',
   is_banned   TINYINT(1) NOT NULL DEFAULT 0,
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Trails ----------
 CREATE TABLE trails (
@@ -39,7 +39,7 @@ CREATE TABLE trails (
   cost        VARCHAR(50),                        -- e.g. "₹300-500"
   duration    VARCHAR(50),                        -- e.g. "2-3 hours"
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Food spots ----------
 CREATE TABLE food_spots (
@@ -60,7 +60,7 @@ CREATE TABLE food_spots (
   longitude   DECIMAL(9,6),
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (trail_id) REFERENCES trails(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Dishes ----------
 CREATE TABLE dishes (
@@ -68,7 +68,7 @@ CREATE TABLE dishes (
   spot_id     INT NOT NULL,
   dish_name   VARCHAR(120) NOT NULL,
   FOREIGN KEY (spot_id) REFERENCES food_spots(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Reviews ----------
 CREATE TABLE reviews (
@@ -81,7 +81,7 @@ CREATE TABLE reviews (
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (spot_id) REFERENCES food_spots(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Favourites (a spot OR a trail) ----------
 CREATE TABLE favourites (
@@ -95,7 +95,7 @@ CREATE TABLE favourites (
   FOREIGN KEY (user_id)  REFERENCES users(id)      ON DELETE CASCADE,
   FOREIGN KEY (spot_id)  REFERENCES food_spots(id) ON DELETE CASCADE,
   FOREIGN KEY (trail_id) REFERENCES trails(id)     ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Food Passport check-ins ----------
 CREATE TABLE checkins (
@@ -106,7 +106,7 @@ CREATE TABLE checkins (
   UNIQUE KEY uniq_checkin (user_id, spot_id),
   FOREIGN KEY (user_id) REFERENCES users(id)      ON DELETE CASCADE,
   FOREIGN KEY (spot_id) REFERENCES food_spots(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Trail ratings (one per user per trail) ----------
 CREATE TABLE trail_ratings (
@@ -118,7 +118,7 @@ CREATE TABLE trail_ratings (
   UNIQUE KEY uniq_trail_user (trail_id, user_id),
   FOREIGN KEY (trail_id) REFERENCES trails(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id)  REFERENCES users(id)  ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------- Seasonal specials (months 1-12; may wrap past December) ----------
 CREATE TABLE seasonal_specials (
@@ -129,7 +129,7 @@ CREATE TABLE seasonal_specials (
   start_month TINYINT NOT NULL CHECK (start_month BETWEEN 1 AND 12),
   end_month   TINYINT NOT NULL CHECK (end_month BETWEEN 1 AND 12),
   FOREIGN KEY (spot_id) REFERENCES food_spots(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================
 --  Sample data
