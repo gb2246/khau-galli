@@ -2,7 +2,7 @@
   <div class="wrap">
     <div>
       <a class="logo" href="index.php"><span class="logo-main">Khau Galli</span><span class="logo-deva">खाऊ गल्ली</span></a>
-      <p class="footer-note">Street food, one trail at a time. Built by Gayatri Bedekar, based on Bite by Bite, a team project with Shreya Sakala and Palak Sanklecha.</p>
+      <p class="footer-note">One trail at a time. Designed and built by Gayatri Bedekar.</p>
     </div>
     <nav class="footer-links" aria-label="Footer">
       <a href="trails.php">Trails</a>

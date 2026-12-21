@@ -17,7 +17,7 @@ SET NAMES utf8mb4;
 
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS seasonal_specials, trail_ratings, checkins, favourites, reviews, dishes, food_spots, trails, users;
+DROP TABLE IF EXISTS user_trail_spots, user_trails, spot_suggestions, seasonal_specials, trail_ratings, checkins, favourites, reviews, dishes, food_spots, trails, users;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------- Users ----------

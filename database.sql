@@ -13,7 +13,7 @@ CREATE DATABASE IF NOT EXISTS bitebybite CHARACTER SET utf8mb4 COLLATE utf8mb4_u
 USE bitebybite;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS seasonal_specials, trail_ratings, checkins, favourites, reviews, dishes, food_spots, trails, users;
+DROP TABLE IF EXISTS user_trail_spots, user_trails, spot_suggestions, seasonal_specials, trail_ratings, checkins, favourites, reviews, dishes, food_spots, trails, users;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------- Users ----------
