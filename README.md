@@ -35,6 +35,5 @@ and run new files in `migrations/` on existing ones.
 
 ## Credits
 
-Khau Galli is my own rebuild and redesign of **Bite by Bite**, a team project I made with **Shreya Sakala** and **Palak Sanklecha**. This version has a new design, rewritten pages and new features; the original idea and first version were a team effort.
+Designed and built by **Gayatri Bedekar**.
 
-Built by Gayatri Bedekar.
